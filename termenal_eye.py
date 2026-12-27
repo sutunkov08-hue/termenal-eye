@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import re
-import select
 import shutil
 import sys
 from dataclasses import dataclass
@@ -162,11 +161,8 @@ def format_frame(lines: list[str]) -> str:
     )
 
 
-def main() -> int:
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        print("termenal-eye requires an interactive terminal", file=sys.stderr)
-        return 1
-
+def main_posix() -> int:
+    import select
     import termios
     import tty
 
@@ -222,6 +218,72 @@ def main() -> int:
         sys.stdout.flush()
 
     return 0
+
+
+def main_windows() -> int:
+    import time
+
+    import msvcrt
+
+    from windows_support import WindowsConsole
+
+    console = WindowsConsole()
+    rendered: tuple[int, int, int, int] | None = None
+    entered = False
+
+    try:
+        console.enable()
+        sys.stdout.write("\x1b[?1049h\x1b[?25l")
+        sys.stdout.flush()
+        entered = True
+
+        while True:
+            if msvcrt.kbhit():
+                key = msvcrt.getwch()
+                if key in ("q", "Q", "\x03"):
+                    break
+                if key in ("\x00", "\xe0") and msvcrt.kbhit():
+                    msvcrt.getwch()
+
+            snapshot = console.snapshot()
+            if snapshot is None:
+                size = shutil.get_terminal_size()
+                snapshot = (
+                    size.columns,
+                    size.lines,
+                    size.columns // 2,
+                    size.lines // 2,
+                )
+
+            if snapshot != rendered:
+                columns, rows, mouse_x, mouse_y = snapshot
+                lines = render_eye(columns, rows, mouse_x, mouse_y)
+                sys.stdout.write(format_frame(lines))
+                sys.stdout.flush()
+                rendered = snapshot
+
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            if entered:
+                sys.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+                sys.stdout.flush()
+        finally:
+            console.close()
+
+    return 0
+
+
+def main() -> int:
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        print("termenal-eye requires an interactive terminal", file=sys.stderr)
+        return 1
+
+    if os.name == "nt":
+        return main_windows()
+    return main_posix()
 
 
 if __name__ == "__main__":
