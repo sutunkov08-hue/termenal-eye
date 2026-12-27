@@ -14,9 +14,9 @@ BLINK_INTERVAL = 4.0
 BLINK_DURATION = 0.24
 CELL_COLORS = {
     ".": "\x1b[47m \x1b[0m",
-    "%": "\x1b[44m \x1b[0m",
-    "#": "\x1b[46m \x1b[0m",
-    "@": "\x1b[40m \x1b[0m",
+    "1": "\x1b[44m \x1b[0m",
+    "2": "\x1b[46m \x1b[0m",
+    "0": "\x1b[40m \x1b[0m",
     "'": "\x1b[97m'\x1b[0m",
 }
 
@@ -126,7 +126,7 @@ def render_eye(
 
     screen = [[" " for _ in range(width)] for _ in range(height)]
     if width < 24 or height < 9:
-        message = "Terminal too small"
+        message = "!!!"
         message = message[:width]
         row = height // 2
         start = max(0, (width - len(message)) // 2)
@@ -230,7 +230,7 @@ def render_eye(
                 if distance > 1.0:
                     continue
                 if inside_eye(x, y) and screen[y][x] in (" ", "."):
-                    screen[y][x] = "%" if distance > 0.55 else "#"
+                    screen[y][x] = "1" if distance > 0.55 else "2"
 
         for y in range(iris_y - pupil_ry, iris_y + pupil_ry + 1):
             for x in range(iris_x - pupil_rx, iris_x + pupil_rx + 1):
@@ -240,8 +240,8 @@ def render_eye(
                 normalized_y = (y - iris_y) / pupil_ry
                 if normalized_x * normalized_x + normalized_y * normalized_y > 1.0:
                     continue
-                if inside_eye(x, y) and screen[y][x] in (" ", ".", "%", "#"):
-                    screen[y][x] = "@"
+                if inside_eye(x, y) and screen[y][x] in (" ", ".", "1", "2"):
+                    screen[y][x] = "0"
 
         highlight_x = iris_x - 1
         highlight_y = iris_y - 1
@@ -249,7 +249,7 @@ def render_eye(
             0 <= highlight_x < width
             and 0 <= highlight_y < height
             and inside_eye(highlight_x, highlight_y)
-            and screen[highlight_y][highlight_x] in ("@", "%", "#")
+            and screen[highlight_y][highlight_x] in ("0", "1", "2")
         ):
             screen[highlight_y][highlight_x] = "'"
 
@@ -276,7 +276,7 @@ def render_eye(
             if 0 <= x < width and 0 <= lash_y < height - 1:
                 screen[lash_y][x] = "'"
 
-    status = f" mouse: {mouse_x},{mouse_y} | move the mouse, q: quit "
+    status = f" {mouse_x:03d}:{mouse_y:03d} | 113 "
     status = status[:width]
     screen[-1][: len(status)] = status
     return ["".join(line).rstrip() for line in screen]
@@ -287,10 +287,12 @@ def colorize_line(line: str) -> str:
 
 
 def format_frame(lines: list[str]) -> str:
-    return "".join(
-        f"\x1b[{row};1H{colorize_line(line)}\x1b[K"
-        for row, line in enumerate(lines, start=1)
-    )
+    frame: list[str] = []
+    last_row = len(lines)
+    for row, line in enumerate(lines, start=1):
+        content = line if row == last_row else colorize_line(line)
+        frame.append(f"\x1b[{row};1H{content}\x1b[K")
+    return "".join(frame)
 
 
 def main_posix() -> int:

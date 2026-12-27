@@ -13,8 +13,8 @@ from termenal_eye import (
 
 
 def pupil_position(lines: list[str]) -> tuple[int, int]:
-    for y, line in enumerate(lines):
-        x = line.find("@")
+    for y, line in enumerate(lines[:-1]):
+        x = line.find("0")
         if x >= 0:
             return x, y
     raise AssertionError("Pupil not found")
@@ -108,23 +108,26 @@ class RenderEyeTests(unittest.TestCase):
     def test_status_contains_mouse_position(self) -> None:
         lines = render_eye(40, 12, 12, 8)
 
-        self.assertIn("mouse: 12,8", lines[-1])
+        self.assertIn("012:008", lines[-1])
+        self.assertIn("113", lines[-1])
 
     def test_open_eye_contains_sclera_iris_pupil_and_highlight(self) -> None:
         text = "\n".join(render_eye(40, 12, 20, 6))
 
         self.assertIn(".", text)
-        self.assertIn("%", text)
-        self.assertIn("#", text)
-        self.assertIn("@", text)
+        self.assertIn("1", text)
+        self.assertIn("2", text)
+        self.assertIn("0", text)
         self.assertIn("'", text)
 
     def test_closed_eye_hides_pupil(self) -> None:
         for blink in (0.95, 1.0):
             with self.subTest(blink=blink):
-                text = "\n".join(render_eye(40, 12, 20, 6, blink=blink))
+                lines = render_eye(40, 12, 20, 6, blink=blink)
+                eye_text = "\n".join(lines[:-1])
+                text = "\n".join(lines)
 
-                self.assertNotIn("@", text)
+                self.assertNotIn("0", eye_text)
                 self.assertIn("<", text)
                 self.assertIn(">", text)
                 self.assertGreaterEqual(text.count("'"), 10)
@@ -151,7 +154,7 @@ class RenderEyeTests(unittest.TestCase):
     def test_small_terminal_shows_message(self) -> None:
         lines = render_eye(20, 4, 1, 1)
 
-        self.assertIn("Terminal too small", lines[2])
+        self.assertIn("!!!", lines[2])
 
     def test_empty_terminal_has_no_lines(self) -> None:
         self.assertEqual(render_eye(0, 0, 1, 1), [])
@@ -165,13 +168,14 @@ class FormatFrameTests(unittest.TestCase):
         )
 
     def test_frame_colors_eye_parts(self) -> None:
-        frame = format_frame([".%#@'"])
+        frame = format_frame([".120'", "012:008 | 113"])
 
         self.assertIn("\x1b[47m \x1b[0m", frame)
         self.assertIn("\x1b[44m \x1b[0m", frame)
         self.assertIn("\x1b[46m \x1b[0m", frame)
         self.assertIn("\x1b[40m \x1b[0m", frame)
         self.assertIn("\x1b[97m'\x1b[0m", frame)
+        self.assertIn("\x1b[2;1H012:008 | 113\x1b[K", frame)
 
 
 if __name__ == "__main__":
