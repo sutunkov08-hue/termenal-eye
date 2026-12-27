@@ -110,10 +110,11 @@ class RenderEyeTests(unittest.TestCase):
 
         self.assertIn("mouse: 12,8", lines[-1])
 
-    def test_open_eye_contains_iris_pupil_and_highlight(self) -> None:
+    def test_open_eye_contains_sclera_iris_pupil_and_highlight(self) -> None:
         text = "\n".join(render_eye(40, 12, 20, 6))
 
-        self.assertIn("o", text)
+        self.assertIn(".", text)
+        self.assertIn("%", text)
         self.assertIn("#", text)
         self.assertIn("@", text)
         self.assertIn("'", text)
@@ -150,6 +151,15 @@ class FormatFrameTests(unittest.TestCase):
             format_frame(["ab", "cd"]),
             "\x1b[1;1Hab\x1b[K\x1b[2;1Hcd\x1b[K",
         )
+
+    def test_frame_colors_eye_parts(self) -> None:
+        frame = format_frame([".%#@'"])
+
+        self.assertIn("\x1b[47m \x1b[0m", frame)
+        self.assertIn("\x1b[44m \x1b[0m", frame)
+        self.assertIn("\x1b[46m \x1b[0m", frame)
+        self.assertIn("\x1b[40m \x1b[0m", frame)
+        self.assertIn("\x1b[97m'\x1b[0m", frame)
 
 
 if __name__ == "__main__":

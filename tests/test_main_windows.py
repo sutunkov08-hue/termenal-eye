@@ -30,7 +30,10 @@ class MainWindowsTests(unittest.TestCase):
         console.enable.assert_called_once_with()
         console.close.assert_called_once_with()
         self.assertIn("\x1b[?1049h", output.getvalue())
-        self.assertIn("@", output.getvalue())
+        self.assertIn("\x1b[47m", output.getvalue())
+        self.assertIn("\x1b[44m", output.getvalue())
+        self.assertIn("\x1b[40m", output.getvalue())
+        self.assertIn("\x1b[97m", output.getvalue())
         self.assertIn("<" + "-" * 23 + ">", output.getvalue())
         self.assertIn("\x1b[?1049l", output.getvalue())
 

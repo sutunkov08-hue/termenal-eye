@@ -12,6 +12,13 @@ SGR_MOUSE_RE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 INCOMPLETE_SGR_RE = re.compile(rb"\x1b\[<[\d;]*\Z")
 BLINK_INTERVAL = 4.0
 BLINK_DURATION = 0.24
+CELL_COLORS = {
+    ".": "\x1b[47m \x1b[0m",
+    "%": "\x1b[44m \x1b[0m",
+    "#": "\x1b[46m \x1b[0m",
+    "@": "\x1b[40m \x1b[0m",
+    "'": "\x1b[97m'\x1b[0m",
+}
 
 
 @dataclass(frozen=True)
@@ -168,6 +175,16 @@ def render_eye(
                 if 0 <= y < height:
                     screen[y][center_x + offset_x] = char
 
+        for y in range(center_y - visible_radius_y, center_y + visible_radius_y + 1):
+            for x in range(center_x - radius_x, center_x + radius_x + 1):
+                if (
+                    0 <= x < width
+                    and 0 <= y < height
+                    and inside_eye(x, y)
+                    and screen[y][x] == " "
+                ):
+                    screen[y][x] = "."
+
         iris_rx = max(2, round(visible_radius_y * 0.8))
         iris_ry = max(1, visible_radius_y - 2)
         max_offset_x = max(1, radius_x - iris_rx - 1)
@@ -194,8 +211,8 @@ def render_eye(
                 distance = normalized_x * normalized_x + normalized_y * normalized_y
                 if distance > 1.0:
                     continue
-                if inside_eye(x, y) and screen[y][x] == " ":
-                    screen[y][x] = "o" if distance > 0.55 else "#"
+                if inside_eye(x, y) and screen[y][x] in (" ", "."):
+                    screen[y][x] = "%" if distance > 0.55 else "#"
 
         for y in range(iris_y - pupil_ry, iris_y + pupil_ry + 1):
             for x in range(iris_x - pupil_rx, iris_x + pupil_rx + 1):
@@ -205,7 +222,7 @@ def render_eye(
                 normalized_y = (y - iris_y) / pupil_ry
                 if normalized_x * normalized_x + normalized_y * normalized_y > 1.0:
                     continue
-                if inside_eye(x, y) and screen[y][x] in (" ", "o", "#"):
+                if inside_eye(x, y) and screen[y][x] in (" ", ".", "%", "#"):
                     screen[y][x] = "@"
 
         highlight_x = iris_x - 1
@@ -214,7 +231,7 @@ def render_eye(
             0 <= highlight_x < width
             and 0 <= highlight_y < height
             and inside_eye(highlight_x, highlight_y)
-            and screen[highlight_y][highlight_x] in ("@", "o", "#")
+            and screen[highlight_y][highlight_x] in ("@", "%", "#")
         ):
             screen[highlight_y][highlight_x] = "'"
 
@@ -224,9 +241,14 @@ def render_eye(
     return ["".join(line).rstrip() for line in screen]
 
 
+def colorize_line(line: str) -> str:
+    return "".join(CELL_COLORS.get(char, char) for char in line)
+
+
 def format_frame(lines: list[str]) -> str:
     return "".join(
-        f"\x1b[{row};1H{line}\x1b[K" for row, line in enumerate(lines, start=1)
+        f"\x1b[{row};1H{colorize_line(line)}\x1b[K"
+        for row, line in enumerate(lines, start=1)
     )
 
 
