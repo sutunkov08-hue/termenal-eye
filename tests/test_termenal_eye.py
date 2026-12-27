@@ -1,8 +1,11 @@
 import unittest
 
 from termenal_eye import (
+    BLINK_DURATION,
+    BLINK_INTERVAL,
     InputParser,
     MouseEvent,
+    blink_amount,
     format_frame,
     pupil_offset,
     render_eye,
@@ -75,6 +78,20 @@ class PupilOffsetTests(unittest.TestCase):
         self.assertEqual(pupil_offset(-100, -100, 20, 6, 5, 2), (-5, -2))
 
 
+class BlinkAmountTests(unittest.TestCase):
+    def test_eye_is_open_between_blinks(self) -> None:
+        self.assertEqual(blink_amount(1.0), 0.0)
+        self.assertEqual(blink_amount(BLINK_INTERVAL), 0.0)
+
+    def test_blink_peaks_and_finishes(self) -> None:
+        self.assertAlmostEqual(blink_amount(BLINK_DURATION / 2), 1.0)
+        self.assertEqual(blink_amount(BLINK_DURATION), 0.0)
+        self.assertAlmostEqual(
+            blink_amount(BLINK_INTERVAL + BLINK_DURATION / 2),
+            1.0,
+        )
+
+
 class RenderEyeTests(unittest.TestCase):
     def test_pupil_follows_mouse_horizontally(self) -> None:
         left = render_eye(40, 12, 1, 6)
@@ -92,6 +109,31 @@ class RenderEyeTests(unittest.TestCase):
         lines = render_eye(40, 12, 12, 8)
 
         self.assertIn("mouse: 12,8", lines[-1])
+
+    def test_open_eye_contains_iris_pupil_and_highlight(self) -> None:
+        text = "\n".join(render_eye(40, 12, 20, 6))
+
+        self.assertIn("o", text)
+        self.assertIn("#", text)
+        self.assertIn("@", text)
+        self.assertIn("'", text)
+
+    def test_closed_eye_hides_pupil(self) -> None:
+        for blink in (0.95, 1.0):
+            with self.subTest(blink=blink):
+                text = "\n".join(render_eye(40, 12, 20, 6, blink=blink))
+
+                self.assertNotIn("@", text)
+                self.assertIn("<", text)
+                self.assertIn(">", text)
+
+    def test_half_blink_is_between_open_and_closed(self) -> None:
+        opened = render_eye(40, 12, 20, 6)
+        half_closed = render_eye(40, 12, 20, 6, blink=0.5)
+        closed = render_eye(40, 12, 20, 6, blink=1.0)
+
+        self.assertNotEqual(half_closed, opened)
+        self.assertNotEqual(half_closed, closed)
 
     def test_small_terminal_shows_message(self) -> None:
         lines = render_eye(20, 4, 1, 1)

@@ -12,7 +12,7 @@ class MainWindowsTests(unittest.TestCase):
         console = Mock()
         console.snapshot.return_value = (40, 12, 20, 6)
         msvcrt = ModuleType("msvcrt")
-        key_checks = iter([False, True])
+        key_checks = iter([False, False, True])
         msvcrt.kbhit = lambda: next(key_checks)
         msvcrt.getwch = lambda: "q"
         output = io.StringIO()
@@ -20,6 +20,7 @@ class MainWindowsTests(unittest.TestCase):
         with (
             patch.dict(sys.modules, {"msvcrt": msvcrt}),
             patch("windows_support.WindowsConsole", return_value=console),
+            patch("termenal_eye.blink_amount", side_effect=[0.0, 1.0]),
             patch("time.sleep"),
             patch("sys.stdout", output),
         ):
@@ -30,6 +31,7 @@ class MainWindowsTests(unittest.TestCase):
         console.close.assert_called_once_with()
         self.assertIn("\x1b[?1049h", output.getvalue())
         self.assertIn("@", output.getvalue())
+        self.assertIn("<" + "-" * 23 + ">", output.getvalue())
         self.assertIn("\x1b[?1049l", output.getvalue())
 
 

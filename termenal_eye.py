@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import math
 import os
 import re
 import shutil
@@ -9,6 +10,8 @@ from dataclasses import dataclass
 
 SGR_MOUSE_RE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 INCOMPLETE_SGR_RE = re.compile(rb"\x1b\[<[\d;]*\Z")
+BLINK_INTERVAL = 4.0
+BLINK_DURATION = 0.24
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,13 @@ def clamp(value: int, lower: int, upper: int) -> int:
     return max(lower, min(value, upper))
 
 
+def blink_amount(elapsed: float) -> float:
+    phase = elapsed % BLINK_INTERVAL
+    if phase >= BLINK_DURATION:
+        return 0.0
+    return math.sin(math.pi * phase / BLINK_DURATION)
+
+
 def pupil_offset(
     mouse_x: int,
     mouse_y: int,
@@ -97,7 +107,13 @@ def pupil_offset(
     )
 
 
-def render_eye(width: int, height: int, mouse_x: int, mouse_y: int) -> list[str]:
+def render_eye(
+    width: int,
+    height: int,
+    mouse_x: int,
+    mouse_y: int,
+    blink: float = 0.0,
+) -> list[str]:
     if width <= 0 or height <= 0:
         return []
 
@@ -110,44 +126,97 @@ def render_eye(width: int, height: int, mouse_x: int, mouse_y: int) -> list[str]
         screen[row][start : start + len(message)] = message
         return ["".join(line).rstrip() for line in screen]
 
+    blink = max(0.0, min(1.0, blink))
     center_x = width // 2
     center_y = height // 2
     radius_x = min(12, (width - 4) // 2)
     radius_y = min(4, max(2, (height - 4) // 2))
+    if blink >= 0.9:
+        visible_radius_y = 0
+    else:
+        visible_radius_y = max(1, round(radius_y * (1.0 - blink)))
 
-    for offset_x in range(-radius_x, radius_x + 1):
-        normalized_x = offset_x / radius_x
-        offset_y = round(radius_y * (1 - normalized_x * normalized_x))
-        corner = "*"
-        if offset_x == -radius_x:
-            corner = "<"
-        elif offset_x == radius_x:
-            corner = ">"
-        for y in (center_y - offset_y, center_y + offset_y):
-            if 0 <= y < height:
-                screen[y][center_x + offset_x] = corner
+    if visible_radius_y == 0:
+        for offset_x in range(-radius_x, radius_x + 1):
+            if offset_x == -radius_x:
+                char = "<"
+            elif offset_x == radius_x:
+                char = ">"
+            else:
+                char = "-"
+            screen[center_y][center_x + offset_x] = char
+    else:
+        def eye_half_height(offset_x: int) -> int:
+            normalized_x = offset_x / radius_x
+            return round(visible_radius_y * (1 - normalized_x * normalized_x))
 
-    max_offset_x = max(1, radius_x - 3)
-    max_offset_y = max(1, radius_y - 1)
-    offset_x, offset_y = pupil_offset(
-        mouse_x,
-        mouse_y,
-        center_x,
-        center_y,
-        max_offset_x,
-        max_offset_y,
-    )
-    pupil_x = center_x + offset_x
-    pupil_y = center_y + offset_y
+        def inside_eye(x: int, y: int) -> bool:
+            offset_x = x - center_x
+            offset_y = y - center_y
+            if abs(offset_x) > radius_x:
+                return False
+            return abs(offset_y) <= eye_half_height(offset_x)
 
-    for delta_y in (-1, 0, 1):
-        for delta_x in (-1, 0, 1):
-            if abs(delta_x) + abs(delta_y) > 1:
-                continue
-            x = pupil_x + delta_x
-            y = pupil_y + delta_y
-            if 0 <= x < width and 0 <= y < height and screen[y][x] == " ":
-                screen[y][x] = "@" if delta_x == 0 and delta_y == 0 else "o"
+        for offset_x in range(-radius_x, radius_x + 1):
+            offset_y = eye_half_height(offset_x)
+            char = "*"
+            if offset_x == -radius_x:
+                char = "<"
+            elif offset_x == radius_x:
+                char = ">"
+            for y in (center_y - offset_y, center_y + offset_y):
+                if 0 <= y < height:
+                    screen[y][center_x + offset_x] = char
+
+        iris_rx = max(2, round(visible_radius_y * 0.8))
+        iris_ry = max(1, visible_radius_y - 2)
+        max_offset_x = max(1, radius_x - iris_rx - 1)
+        max_offset_y = max(1, visible_radius_y - iris_ry)
+        offset_x, offset_y = pupil_offset(
+            mouse_x,
+            mouse_y,
+            center_x,
+            center_y,
+            max_offset_x,
+            max_offset_y,
+        )
+        iris_x = center_x + offset_x
+        iris_y = center_y + offset_y
+        pupil_rx = max(1, iris_rx // 2)
+        pupil_ry = max(1, iris_ry // 2)
+
+        for y in range(iris_y - iris_ry, iris_y + iris_ry + 1):
+            for x in range(iris_x - iris_rx, iris_x + iris_rx + 1):
+                if not (0 <= x < width and 0 <= y < height):
+                    continue
+                normalized_x = (x - iris_x) / iris_rx
+                normalized_y = (y - iris_y) / iris_ry
+                distance = normalized_x * normalized_x + normalized_y * normalized_y
+                if distance > 1.0:
+                    continue
+                if inside_eye(x, y) and screen[y][x] == " ":
+                    screen[y][x] = "o" if distance > 0.55 else "#"
+
+        for y in range(iris_y - pupil_ry, iris_y + pupil_ry + 1):
+            for x in range(iris_x - pupil_rx, iris_x + pupil_rx + 1):
+                if not (0 <= x < width and 0 <= y < height):
+                    continue
+                normalized_x = (x - iris_x) / pupil_rx
+                normalized_y = (y - iris_y) / pupil_ry
+                if normalized_x * normalized_x + normalized_y * normalized_y > 1.0:
+                    continue
+                if inside_eye(x, y) and screen[y][x] in (" ", "o", "#"):
+                    screen[y][x] = "@"
+
+        highlight_x = iris_x - 1
+        highlight_y = iris_y - 1
+        if (
+            0 <= highlight_x < width
+            and 0 <= highlight_y < height
+            and inside_eye(highlight_x, highlight_y)
+            and screen[highlight_y][highlight_x] in ("@", "o", "#")
+        ):
+            screen[highlight_y][highlight_x] = "'"
 
     status = f" mouse: {mouse_x},{mouse_y} | move the mouse, q: quit "
     status = status[:width]
@@ -164,6 +233,7 @@ def format_frame(lines: list[str]) -> str:
 def main_posix() -> int:
     import select
     import termios
+    import time
     import tty
 
     input_fd = sys.stdin.fileno()
@@ -172,23 +242,37 @@ def main_posix() -> int:
     size = shutil.get_terminal_size()
     mouse_x = size.columns // 2
     mouse_y = size.lines // 2
-    rendered_size: tuple[int, int] | None = None
+    rendered: tuple[int, int, int, int, float] | None = None
 
     try:
         tty.setcbreak(input_fd)
         sys.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?1006h\x1b[?1003h")
         sys.stdout.flush()
 
+        started = time.monotonic()
         while True:
             size = shutil.get_terminal_size()
-            current_size = (size.columns, size.lines)
-            if current_size != rendered_size:
-                lines = render_eye(size.columns, size.lines, mouse_x, mouse_y)
+            blink = blink_amount(time.monotonic() - started)
+            frame = (
+                size.columns,
+                size.lines,
+                mouse_x,
+                mouse_y,
+                blink,
+            )
+            if frame != rendered:
+                lines = render_eye(
+                    size.columns,
+                    size.lines,
+                    mouse_x,
+                    mouse_y,
+                    blink,
+                )
                 sys.stdout.write(format_frame(lines))
                 sys.stdout.flush()
-                rendered_size = current_size
+                rendered = frame
 
-            ready, _, _ = select.select([input_fd], [], [], 0.1)
+            ready, _, _ = select.select([input_fd], [], [], 0.05)
             if not ready:
                 continue
 
@@ -204,9 +288,6 @@ def main_posix() -> int:
                 last_event = events[-1]
                 mouse_x = last_event.x
                 mouse_y = last_event.y
-                lines = render_eye(size.columns, size.lines, mouse_x, mouse_y)
-                sys.stdout.write(format_frame(lines))
-                sys.stdout.flush()
     except KeyboardInterrupt:
         pass
     finally:
@@ -228,7 +309,7 @@ def main_windows() -> int:
     from windows_support import WindowsConsole
 
     console = WindowsConsole()
-    rendered: tuple[int, int, int, int] | None = None
+    rendered: tuple[int, int, int, int, float] | None = None
     entered = False
 
     try:
@@ -236,6 +317,7 @@ def main_windows() -> int:
         sys.stdout.write("\x1b[?1049h\x1b[?25l")
         sys.stdout.flush()
         entered = True
+        started = time.monotonic()
 
         while True:
             if msvcrt.kbhit():
@@ -255,12 +337,19 @@ def main_windows() -> int:
                     size.lines // 2,
                 )
 
-            if snapshot != rendered:
-                columns, rows, mouse_x, mouse_y = snapshot
-                lines = render_eye(columns, rows, mouse_x, mouse_y)
+            frame = (
+                snapshot[0],
+                snapshot[1],
+                snapshot[2],
+                snapshot[3],
+                blink_amount(time.monotonic() - started),
+            )
+            if frame != rendered:
+                columns, rows, mouse_x, mouse_y, blink = frame
+                lines = render_eye(columns, rows, mouse_x, mouse_y, blink)
                 sys.stdout.write(format_frame(lines))
                 sys.stdout.flush()
-                rendered = snapshot
+                rendered = frame
 
             time.sleep(0.05)
     except KeyboardInterrupt:
