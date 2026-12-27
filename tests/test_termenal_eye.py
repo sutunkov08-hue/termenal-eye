@@ -127,6 +127,7 @@ class RenderEyeTests(unittest.TestCase):
                 self.assertNotIn("@", text)
                 self.assertIn("<", text)
                 self.assertIn(">", text)
+                self.assertGreaterEqual(text.count("'"), 10)
 
     def test_half_blink_is_between_open_and_closed(self) -> None:
         opened = render_eye(40, 12, 20, 6)
@@ -135,6 +136,17 @@ class RenderEyeTests(unittest.TestCase):
 
         self.assertNotEqual(half_closed, opened)
         self.assertNotEqual(half_closed, closed)
+
+    def test_larger_terminal_produces_larger_eye(self) -> None:
+        small = "\n".join(render_eye(40, 12, 20, 6))
+        large = "\n".join(render_eye(60, 18, 30, 9))
+
+        self.assertGreater(large.count("."), small.count("."))
+
+    def test_open_eye_has_upper_and_lower_lashes(self) -> None:
+        text = "\n".join(render_eye(40, 12, 20, 6))
+
+        self.assertGreaterEqual(text.count("'"), 5)
 
     def test_small_terminal_shows_message(self) -> None:
         lines = render_eye(20, 4, 1, 1)

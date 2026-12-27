@@ -135,9 +135,18 @@ def render_eye(
 
     blink = max(0.0, min(1.0, blink))
     center_x = width // 2
-    center_y = height // 2
-    radius_x = min(12, (width - 4) // 2)
-    radius_y = min(4, max(2, (height - 4) // 2))
+    center_y = max(1, height // 2 - 1)
+    radius_x = min(20, (width - 4) // 2)
+    radius_y = min(6, max(3, (height - 4) // 2))
+    lash_offsets = sorted({
+        -(radius_x * 3 // 4),
+        -(radius_x // 2),
+        -(radius_x // 4),
+        0,
+        radius_x // 4,
+        radius_x // 2,
+        radius_x * 3 // 4,
+    })
     if blink >= 0.9:
         visible_radius_y = 0
     else:
@@ -152,6 +161,15 @@ def render_eye(
             else:
                 char = "-"
             screen[center_y][center_x + offset_x] = char
+
+        for offset_x in lash_offsets:
+            x = center_x + offset_x
+            if not 0 <= x < width:
+                continue
+            if 0 <= center_y - 1 < height - 1:
+                screen[center_y - 1][x] = "'"
+            if 0 <= center_y + 1 < height - 1:
+                screen[center_y + 1][x] = "'"
     else:
         def eye_half_height(offset_x: int) -> int:
             normalized_x = offset_x / radius_x
@@ -234,6 +252,29 @@ def render_eye(
             and screen[highlight_y][highlight_x] in ("@", "%", "#")
         ):
             screen[highlight_y][highlight_x] = "'"
+
+        for offset_x in lash_offsets:
+            half_height = eye_half_height(offset_x)
+            x = center_x + offset_x
+            lash_y = center_y - half_height - 1
+            if offset_x < 0:
+                lash_x = x - 1
+                lash_char = "/"
+            elif offset_x > 0:
+                lash_x = x + 1
+                lash_char = "\\"
+            else:
+                lash_x = x
+                lash_char = "'"
+            if 0 <= lash_x < width and 0 <= lash_y < height - 1:
+                screen[lash_y][lash_x] = lash_char
+
+        for offset_x in (-(radius_x // 2), 0, radius_x // 2):
+            half_height = eye_half_height(offset_x)
+            x = center_x + offset_x
+            lash_y = center_y + half_height + 1
+            if 0 <= x < width and 0 <= lash_y < height - 1:
+                screen[lash_y][x] = "'"
 
     status = f" mouse: {mouse_x},{mouse_y} | move the mouse, q: quit "
     status = status[:width]

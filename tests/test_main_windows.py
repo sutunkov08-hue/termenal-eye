@@ -34,7 +34,7 @@ class MainWindowsTests(unittest.TestCase):
         self.assertIn("\x1b[44m", output.getvalue())
         self.assertIn("\x1b[40m", output.getvalue())
         self.assertIn("\x1b[97m", output.getvalue())
-        self.assertIn("<" + "-" * 23 + ">", output.getvalue())
+        self.assertIn("<" + "-" * 35 + ">", output.getvalue())
         self.assertIn("\x1b[?1049l", output.getvalue())
 
 
