@@ -65,15 +65,19 @@ def cursor_to_cell(
 
 
 class WindowsConsole:
-    def __init__(self, kernel32=None) -> None:
+    def __init__(self, kernel32=None, user32=None) -> None:
         if kernel32 is None:
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            self._configure_signatures(kernel32)
+            self._configure_kernel32_signatures(kernel32)
+        if user32 is None:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            self._configure_user32_signatures(user32)
         self._kernel32 = kernel32
+        self._user32 = user32
         self._output_handle = None
         self._original_mode: int | None = None
 
-    def _configure_signatures(self, kernel32) -> None:
+    def _configure_kernel32_signatures(self, kernel32) -> None:
         kernel32.GetStdHandle.argtypes = [ctypes.c_int32]
         kernel32.GetStdHandle.restype = ctypes.c_void_p
         kernel32.GetConsoleMode.argtypes = [
@@ -85,19 +89,21 @@ class WindowsConsole:
         kernel32.SetConsoleMode.restype = ctypes.c_int
         kernel32.GetConsoleWindow.argtypes = []
         kernel32.GetConsoleWindow.restype = ctypes.c_void_p
-        kernel32.GetForegroundWindow.argtypes = []
-        kernel32.GetForegroundWindow.restype = ctypes.c_void_p
-        kernel32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
-        kernel32.GetCursorPos.restype = ctypes.c_int
-        kernel32.GetClientRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(RECT)]
-        kernel32.GetClientRect.restype = ctypes.c_int
-        kernel32.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(POINT)]
-        kernel32.ClientToScreen.restype = ctypes.c_int
         kernel32.GetConsoleScreenBufferInfo.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(CONSOLE_SCREEN_BUFFER_INFO),
         ]
         kernel32.GetConsoleScreenBufferInfo.restype = ctypes.c_int
+
+    def _configure_user32_signatures(self, user32) -> None:
+        user32.GetForegroundWindow.argtypes = []
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
+        user32.GetCursorPos.restype = ctypes.c_int
+        user32.GetClientRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(RECT)]
+        user32.GetClientRect.restype = ctypes.c_int
+        user32.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(POINT)]
+        user32.ClientToScreen.restype = ctypes.c_int
 
     def enable(self) -> None:
         if self._original_mode is not None:
@@ -132,7 +138,7 @@ class WindowsConsole:
             return None
 
         cursor = POINT()
-        if not self._kernel32.GetCursorPos(ctypes.byref(cursor)):
+        if not self._user32.GetCursorPos(ctypes.byref(cursor)):
             return None
 
         info = CONSOLE_SCREEN_BUFFER_INFO()
@@ -147,7 +153,7 @@ class WindowsConsole:
             return None
 
         console_window = self._kernel32.GetConsoleWindow()
-        foreground_window = self._kernel32.GetForegroundWindow()
+        foreground_window = self._user32.GetForegroundWindow()
         for window in dict.fromkeys((console_window, foreground_window)):
             if not window:
                 continue
@@ -164,7 +170,7 @@ class WindowsConsole:
         rows: int,
     ) -> tuple[int, int] | None:
         client = RECT()
-        if not self._kernel32.GetClientRect(window, ctypes.byref(client)):
+        if not self._user32.GetClientRect(window, ctypes.byref(client)):
             return None
 
         client_width = client.right - client.left
@@ -173,7 +179,7 @@ class WindowsConsole:
             return None
 
         origin = POINT()
-        if not self._kernel32.ClientToScreen(window, ctypes.byref(origin)):
+        if not self._user32.ClientToScreen(window, ctypes.byref(origin)):
             return None
 
         return cursor_to_cell(

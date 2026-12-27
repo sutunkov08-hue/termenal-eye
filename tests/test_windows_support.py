@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock, call, patch
 
 from windows_support import WindowsConsole, cursor_to_cell
 
@@ -25,6 +26,27 @@ class CursorToCellTests(unittest.TestCase):
         self.assertIsNone(cursor_to_cell(1, 1, 0, 0, 800, 0, 80, 24))
         self.assertIsNone(cursor_to_cell(1, 1, 0, 0, 800, 400, 0, 24))
         self.assertIsNone(cursor_to_cell(1, 1, 0, 0, 800, 400, 80, 0))
+
+
+class WindowsDllTests(unittest.TestCase):
+    def test_loads_kernel32_and_user32(self) -> None:
+        kernel32 = Mock()
+        user32 = Mock()
+
+        with patch(
+            "ctypes.WinDLL",
+            create=True,
+            side_effect=[kernel32, user32],
+        ) as win_dll:
+            WindowsConsole()
+
+        self.assertEqual(
+            win_dll.call_args_list,
+            [
+                call("kernel32", use_last_error=True),
+                call("user32", use_last_error=True),
+            ],
+        )
 
 
 class FakeKernel32:
@@ -94,7 +116,7 @@ class FakeKernel32:
 class WindowsConsoleTests(unittest.TestCase):
     def test_enable_and_close_restore_console_mode(self) -> None:
         kernel32 = FakeKernel32()
-        console = WindowsConsole(kernel32=kernel32)
+        console = WindowsConsole(kernel32=kernel32, user32=kernel32)
 
         console.enable()
         self.assertEqual(kernel32.set_modes[-1], (123, 5))
@@ -104,7 +126,7 @@ class WindowsConsoleTests(unittest.TestCase):
 
     def test_snapshot_returns_terminal_and_mouse_coordinates(self) -> None:
         kernel32 = FakeKernel32()
-        console = WindowsConsole(kernel32=kernel32)
+        console = WindowsConsole(kernel32=kernel32, user32=kernel32)
         console.enable()
 
         self.assertEqual(console.snapshot(), (80, 24, 40, 12))
@@ -114,21 +136,22 @@ class WindowsConsoleTests(unittest.TestCase):
         kernel32 = FakeKernel32()
         kernel32.foreground_window = 789
         kernel32.unavailable_windows.add(456)
-        console = WindowsConsole(kernel32=kernel32)
+        console = WindowsConsole(kernel32=kernel32, user32=kernel32)
         console.enable()
 
         self.assertEqual(console.snapshot(), (80, 24, 40, 12))
         console.close()
 
     def test_snapshot_requires_enabled_console(self) -> None:
-        console = WindowsConsole(kernel32=FakeKernel32())
+        api = FakeKernel32()
+        console = WindowsConsole(kernel32=api, user32=api)
 
         self.assertIsNone(console.snapshot())
 
     def test_snapshot_handles_cursor_api_failure(self) -> None:
         kernel32 = FakeKernel32()
         kernel32.fail_cursor = True
-        console = WindowsConsole(kernel32=kernel32)
+        console = WindowsConsole(kernel32=kernel32, user32=kernel32)
         console.enable()
 
         self.assertIsNone(console.snapshot())
